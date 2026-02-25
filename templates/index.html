@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Ona Video Maker – Créez des montages pro</title>
+  <link rel="stylesheet" href="/static/css/style.css" />
+  <!-- Font Awesome for icons -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css" />
+  <!-- Google Fonts -->
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+</head>
+<body>
+  <!-- Header -->
+  <header class="header">
+    <div class="header-inner">
+      <div class="logo">
+        <i class="fa-solid fa-film"></i>
+        <span>Ona <strong>Video Maker</strong></span>
+      </div>
+      <p class="tagline">Créez des montages vidéo professionnels en quelques clics</p>
+    </div>
+  </header>
+
+  <main class="container">
+
+    <!-- ── STEP 1: Upload ── -->
+    <section class="card" id="step-upload">
+      <div class="step-badge">1</div>
+      <h2><i class="fa-solid fa-cloud-arrow-up"></i> Téléversez vos vidéos</h2>
+      <p class="step-desc">Glissez-déposez vos clips ou cliquez pour les sélectionner (MP4, MOV, AVI, MKV…)</p>
+
+      <div class="drop-zone" id="dropZone">
+        <i class="fa-solid fa-video drop-icon"></i>
+        <p>Glissez vos vidéos ici</p>
+        <span>ou</span>
+        <label class="btn btn-secondary" for="fileInput">
+          <i class="fa-solid fa-folder-open"></i> Parcourir
+        </label>
+        <input type="file" id="fileInput" multiple accept="video/*" hidden />
+      </div>
+
+      <!-- File list -->
+      <ul class="file-list" id="fileList"></ul>
+
+      <div class="upload-actions">
+        <button class="btn btn-primary" id="uploadBtn" disabled>
+          <i class="fa-solid fa-upload"></i> Envoyer les vidéos
+        </button>
+      </div>
+    </section>
+
+    <!-- ── STEP 2: Settings ── -->
+    <section class="card hidden" id="step-settings">
+      <div class="step-badge">2</div>
+      <h2><i class="fa-solid fa-sliders"></i> Paramétrez votre montage</h2>
+
+      <!-- Format selection -->
+      <div class="field-group">
+        <label class="field-label"><i class="fa-solid fa-mobile-screen"></i> Format de sortie</label>
+        <div class="format-grid" id="formatGrid">
+          <!-- Populated by JS -->
+        </div>
+      </div>
+
+      <!-- Transition -->
+      <div class="field-group">
+        <label class="field-label"><i class="fa-solid fa-wand-magic-sparkles"></i> Transition entre les clips</label>
+        <div class="radio-group">
+          <label class="radio-pill active" data-value="fade">
+            <input type="radio" name="transition" value="fade" checked hidden /> Fondu
+          </label>
+          <label class="radio-pill" data-value="cut">
+            <input type="radio" name="transition" value="cut" hidden /> Coupe franche
+          </label>
+        </div>
+      </div>
+
+      <!-- AI Title toggle -->
+      <div class="field-group">
+        <label class="field-label"><i class="fa-solid fa-robot"></i> Titre IA (optionnel)</label>
+        <div class="toggle-row">
+          <label class="toggle-switch">
+            <input type="checkbox" id="aiTitleToggle" checked />
+            <span class="slider-track"></span>
+          </label>
+          <span class="toggle-label">Générer automatiquement un titre avec l'IA</span>
+        </div>
+        <p class="hint">Nécessite une clé API OpenAI configurée côté serveur.</p>
+      </div>
+
+      <div class="action-row">
+        <button class="btn btn-outline" id="backBtn">
+          <i class="fa-solid fa-arrow-left"></i> Retour
+        </button>
+        <button class="btn btn-primary" id="processBtn">
+          <i class="fa-solid fa-gear"></i> Lancer le montage
+        </button>
+      </div>
+    </section>
+
+    <!-- ── STEP 3: Processing ── -->
+    <section class="card hidden" id="step-processing">
+      <div class="step-badge">3</div>
+      <h2><i class="fa-solid fa-circle-notch fa-spin"></i> Création en cours…</h2>
+      <p class="step-desc" id="processingMsg">Votre montage est en cours de génération, veuillez patienter.</p>
+
+      <div class="progress-bar-wrap">
+        <div class="progress-bar-fill" id="progressBar"></div>
+      </div>
+      <p class="progress-label" id="progressLabel">Initialisation…</p>
+
+      <!-- AI title display -->
+      <div class="ai-badge hidden" id="aiTitleBadge">
+        <i class="fa-solid fa-robot"></i>
+        <span id="aiTitleText"></span>
+      </div>
+    </section>
+
+    <!-- ── STEP 4: Result ── -->
+    <section class="card hidden" id="step-result">
+      <div class="step-badge done">✓</div>
+      <h2><i class="fa-solid fa-circle-check"></i> Montage prêt !</h2>
+
+      <div class="ai-badge" id="resultAiBadge" style="display:none">
+        <i class="fa-solid fa-robot"></i>
+        <span id="resultAiTitle"></span>
+      </div>
+
+      <!-- Video preview -->
+      <div class="preview-wrap">
+        <video id="previewVideo" controls playsinline></video>
+      </div>
+
+      <div class="result-actions">
+        <a class="btn btn-success" id="downloadBtn" href="#" download>
+          <i class="fa-solid fa-download"></i> Télécharger la vidéo
+        </a>
+        <button class="btn btn-outline" id="newMontageBtn">
+          <i class="fa-solid fa-plus"></i> Nouveau montage
+        </button>
+      </div>
+
+      <!-- Format info chip -->
+      <p class="format-chip" id="formatChip"></p>
+    </section>
+
+    <!-- ── Error banner ── -->
+    <div class="error-banner hidden" id="errorBanner">
+      <i class="fa-solid fa-triangle-exclamation"></i>
+      <span id="errorMsg"></span>
+      <button class="btn-close-err" id="closeError"><i class="fa-solid fa-xmark"></i></button>
+    </div>
+
+  </main>
+
+  <!-- Footer -->
+  <footer class="footer">
+    <p>Ona Video Maker &copy; 2025 &mdash; Powered by FFmpeg &amp; OpenAI</p>
+  </footer>
+
+  <script src="/static/js/main.js"></script>
+</body>
+</html>
