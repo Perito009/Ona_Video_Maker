@@ -25,6 +25,8 @@ OUTPUT_FOLDER.mkdir(exist_ok=True)
 
 # In-memory job store
 jobs = {}
+_VIDEO_ENCODER = None
+uploaded_meta = {}
 
 # Export format presets
 FORMAT_PRESETS = {
@@ -122,26 +124,126 @@ def get_video_info(path):
         return {}
 
 
-def build_ffmpeg_montage(input_files, output_path, preset, transition, ai_title):
+def _run_subprocess(cmd, timeout, action):
+    """Run a subprocess command and raise with stderr on failure."""
+    result = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+    if result.returncode != 0:
+        stderr = (result.stderr or '').strip()
+        stdout = (result.stdout or '').strip()
+        detail = stderr if stderr else stdout if stdout else 'Unknown error'
+        raise RuntimeError(f"{action} failed: {detail}")
+    return result
+
+
+def _select_video_encoder():
+    global _VIDEO_ENCODER
+    if _VIDEO_ENCODER:
+        return _VIDEO_ENCODER
+    try:
+        result = subprocess.run(
+            ['ffmpeg', '-hide_banner', '-encoders'],
+            capture_output=True, text=True, timeout=10
+        )
+        encoders = (result.stdout or '').lower()
+        if 'libx264' in encoders:
+            _VIDEO_ENCODER = 'libx264'
+        elif 'libopenh264' in encoders:
+            _VIDEO_ENCODER = 'libopenh264'
+        elif ' h264 ' in encoders or '\th264 ' in encoders:
+            _VIDEO_ENCODER = 'h264'
+        else:
+            _VIDEO_ENCODER = 'mpeg4'
+    except Exception:
+        _VIDEO_ENCODER = 'mpeg4'
+    return _VIDEO_ENCODER
+
+
+def _video_encode_args():
+    encoder = _select_video_encoder()
+    if encoder == 'libx264':
+        return ['-c:v', 'libx264', '-preset', 'fast', '-crf', '23']
+    if encoder == 'libopenh264':
+        return ['-c:v', 'libopenh264', '-b:v', '2M']
+    if encoder == 'h264':
+        return ['-c:v', 'h264', '-b:v', '2M']
+    return ['-c:v', 'mpeg4', '-q:v', '3']
+
+
+def _audio_encode_args():
+    return ['-c:a', 'aac', '-b:a', '128k', '-ar', '44100', '-ac', '2']
+
+
+def build_ffmpeg_montage(
+    input_files,
+    output_path,
+    preset,
+    transition,
+    ai_title,
+    trim_overrides=None,
+    trim_ranges=None,
+):
     """Build the ffmpeg command for video montage and run it."""
+    trim_overrides = trim_overrides or {}
+    trim_ranges = trim_ranges or {}
     p = FORMAT_PRESETS[preset]
     w, h = p['width'], p['height']
     fps = p['fps']
     max_dur = p['max_duration']
 
+    if max_dur and len(input_files) > 1:
+        durations = []
+        for item in input_files:
+            src = item['path']
+            fid = item['id']
+            dur = get_video_duration(src)
+            range_cfg = trim_ranges.get(fid) or {}
+            if range_cfg:
+                start = max(0.0, float(range_cfg.get('start', 0)))
+                end = float(range_cfg.get('end', dur))
+                end = min(end, dur)
+                effective = max(0.0, end - start)
+            else:
+                requested = trim_overrides.get(fid)
+                effective = min(dur, requested) if requested else dur
+            durations.append((fid, src, dur, effective))
+        total = sum(d[3] for d in durations)
+        if total > max_dur:
+            items = []
+            for fid, src, dur, _ in durations:
+                name = uploaded_meta.get(fid, {}).get('filename') or src.name
+                items.append(f"{name} ({dur:.1f}s)")
+            raise ValueError(
+                "La duree totale depasse la limite du format. "
+                f"Total: {total:.1f}s, limite: {max_dur}s. "
+                "Choisis les videos a reduire: " + ", ".join(items)
+            )
+
     # Step 1: Normalise each clip (scale + crop to target resolution + limit duration)
     temp_clips = []
-    for idx, src in enumerate(input_files):
+    for idx, item in enumerate(input_files):
+        src = item['path']
+        fid = item['id']
         tmp = OUTPUT_FOLDER / f'_tmp_{idx}_{uuid.uuid4().hex[:8]}.mp4'
         temp_clips.append(tmp)
 
         dur = get_video_duration(src)
-        if max_dur and len(input_files) > 1:
-            clip_max = max_dur / len(input_files)
-        elif max_dur:
-            clip_max = max_dur
+        range_cfg = trim_ranges.get(fid) or {}
+        start_offset = 0.0
+        if range_cfg:
+            start_offset = max(0.0, float(range_cfg.get('start', 0)))
+            end = float(range_cfg.get('end', dur))
+            end = min(end, dur)
+            if end <= start_offset:
+                raise ValueError("La fin doit etre superieure au debut pour chaque clip.")
+            clip_max = end - start_offset
         else:
-            clip_max = dur
+            requested = trim_overrides.get(fid)
+            if requested:
+                clip_max = min(dur, requested)
+            elif max_dur and len(input_files) == 1:
+                clip_max = max_dur
+            else:
+                clip_max = dur
 
         trim_dur = min(dur, clip_max)
 
@@ -152,18 +254,19 @@ def build_ffmpeg_montage(input_files, output_path, preset, transition, ai_title)
             f"setsar=1"
         )
 
-        cmd = [
-            'ffmpeg', '-y',
-            '-i', str(src),
-            '-t', str(trim_dur),
+        cmd = ['ffmpeg', '-y', '-i', str(src)]
+        if start_offset > 0:
+            cmd += ['-ss', str(start_offset)]
+        if trim_dur < dur:
+            cmd += ['-t', str(trim_dur)]
+        cmd += [
             '-vf', vf,
             '-r', str(fps),
-            '-c:v', 'libx264', '-preset', 'fast', '-crf', '23',
-            '-c:a', 'aac', '-b:a', '128k',
-            '-ar', '44100', '-ac', '2',
+            *_video_encode_args(),
+            *_audio_encode_args(),
             str(tmp)
         ]
-        subprocess.run(cmd, capture_output=True, timeout=300)
+        _run_subprocess(cmd, timeout=300, action='FFmpeg normalize')
 
     # Step 2: Concatenate clips with xfade transition if requested
     if len(temp_clips) == 1:
@@ -184,16 +287,18 @@ def build_ffmpeg_montage(input_files, output_path, preset, transition, ai_title)
         cmd = [
             'ffmpeg', '-y', '-i', str(output_path),
             '-vf', vf_title,
-            '-c:v', 'libx264', '-preset', 'fast', '-crf', '23',
+            *_video_encode_args(),
             '-c:a', 'copy',
             str(titled)
         ]
-        result = subprocess.run(cmd, capture_output=True, timeout=300)
-        if result.returncode == 0:
+        try:
+            _run_subprocess(cmd, timeout=300, action='FFmpeg title overlay')
             import shutil
             shutil.move(str(titled), str(output_path))
-        elif titled.exists():
-            titled.unlink()
+        except Exception:
+            if titled.exists():
+                titled.unlink()
+            raise
 
     # Cleanup temp clips
     for t in temp_clips:
@@ -241,14 +346,13 @@ def _concat_clips(clips, output_path, transition, fps, w, h):
             inputs +
             ['-filter_complex', filtergraph,
              '-map', '[vout]', '-map', '[aout]',
-             '-c:v', 'libx264', '-preset', 'fast', '-crf', '23',
-             '-c:a', 'aac', '-b:a', '128k',
+               *_video_encode_args(),
+               '-c:a', 'aac', '-b:a', '128k',
              '-r', str(fps),
              '-y', str(output_path)]
         )
-        result = subprocess.run(['ffmpeg'] + cmd, capture_output=True, timeout=600)
-        if result.returncode == 0:
-            return
+        _run_subprocess(['ffmpeg'] + cmd, timeout=600, action='FFmpeg xfade concat')
+        return
 
     # Fallback: simple concat
     list_file = OUTPUT_FOLDER / f'_list_{uuid.uuid4().hex[:8]}.txt'
@@ -258,24 +362,32 @@ def _concat_clips(clips, output_path, transition, fps, w, h):
     cmd = [
         'ffmpeg', '-y', '-f', 'concat', '-safe', '0',
         '-i', str(list_file),
-        '-c:v', 'libx264', '-preset', 'fast', '-crf', '23',
+        *_video_encode_args(),
         '-c:a', 'aac', '-b:a', '128k',
         '-r', str(fps),
         str(output_path)
     ]
-    subprocess.run(cmd, capture_output=True, timeout=600)
+    _run_subprocess(cmd, timeout=600, action='FFmpeg concat')
     try:
         list_file.unlink()
     except Exception:
         pass
 
 
-def _run_job(job_id, input_files, preset, transition, ai_title):
+def _run_job(job_id, input_files, preset, transition, ai_title, trim_overrides, trim_ranges):
     """Worker thread that processes the video montage job."""
     try:
         jobs[job_id]['status'] = 'processing'
         output_path = OUTPUT_FOLDER / f'{job_id}.mp4'
-        build_ffmpeg_montage(input_files, output_path, preset, transition, ai_title)
+        build_ffmpeg_montage(
+            input_files,
+            output_path,
+            preset,
+            transition,
+            ai_title,
+            trim_overrides,
+            trim_ranges,
+        )
 
         if output_path.exists() and output_path.stat().st_size > 0:
             jobs[job_id]['status'] = 'done'
@@ -342,6 +454,10 @@ def api_upload():
             dest = UPLOAD_FOLDER / f'{fid}.{ext}'
             f.save(dest)
             info = get_video_info(dest)
+            uploaded_meta[fid] = {
+                'filename': f.filename,
+                'duration': info.get('duration', 0),
+            }
             saved.append({'id': fid, 'filename': f.filename, 'path': str(dest), **info})
         else:
             return jsonify({'error': f'File type not allowed: {f.filename}'}), 400
@@ -360,6 +476,8 @@ def api_process():
     preset = data.get('preset', 'youtube_shorts')
     transition = data.get('transition', 'fade')
     use_ai_title = data.get('use_ai_title', True)
+    trim_overrides = data.get('trim_overrides') or {}
+    trim_ranges = data.get('trim_ranges') or {}
 
     if not file_ids:
         return jsonify({'error': 'No file IDs provided'}), 400
@@ -372,12 +490,35 @@ def api_process():
         matches = list(UPLOAD_FOLDER.glob(f'{fid}.*'))
         if not matches:
             return jsonify({'error': f'File not found: {fid}'}), 404
-        input_files.append(matches[0])
+        input_files.append({'id': fid, 'path': matches[0]})
+
+    cleaned_overrides = {}
+    for fid, raw in trim_overrides.items():
+        if fid not in file_ids:
+            continue
+        try:
+            value = float(raw)
+            if value > 0:
+                cleaned_overrides[fid] = value
+        except (TypeError, ValueError):
+            continue
+
+    cleaned_ranges = {}
+    for fid, raw in trim_ranges.items():
+        if fid not in file_ids or not isinstance(raw, dict):
+            continue
+        try:
+            start = float(raw.get('start', 0))
+            end = float(raw.get('end', 0))
+        except (TypeError, ValueError):
+            continue
+        if end > 0 and end > start:
+            cleaned_ranges[fid] = {'start': max(0.0, start), 'end': end}
 
     job_id = uuid.uuid4().hex
     ai_title = None
     if use_ai_title:
-        ai_title = _ai_suggest(input_files, FORMAT_PRESETS[preset]['label'])
+        ai_title = _ai_suggest([item['path'] for item in input_files], FORMAT_PRESETS[preset]['label'])
 
     jobs[job_id] = {
         'status': 'queued',
@@ -386,7 +527,11 @@ def api_process():
         'ai_title': ai_title,
     }
 
-    t = threading.Thread(target=_run_job, args=(job_id, input_files, preset, transition, ai_title), daemon=True)
+    t = threading.Thread(
+        target=_run_job,
+        args=(job_id, input_files, preset, transition, ai_title, cleaned_overrides, cleaned_ranges),
+        daemon=True
+    )
     t.start()
 
     return jsonify({'job_id': job_id, 'ai_title': ai_title})

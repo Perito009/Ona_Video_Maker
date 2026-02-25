@@ -73,6 +73,28 @@
           <label class="radio-pill" data-value="cut">
             <input type="radio" name="transition" value="cut" hidden /> Coupe franche
           </label>
+          <label class="radio-pill" data-value="none">
+            <input type="radio" name="transition" value="none" hidden /> Aucune
+          </label>
+        </div>
+      </div>
+
+      <!-- Clip duration control -->
+      <div class="field-group" id="clipLimitGroup">
+        <label class="field-label"><i class="fa-solid fa-clock"></i> Duree par clip</label>
+        <div class="clip-summary">
+          <span id="clipTotalLabel"></span>
+          <span id="clipLimitLabel" class="clip-limit"></span>
+        </div>
+        <p class="hint" id="clipLimitHint"></p>
+        <div class="clip-list" id="clipList"></div>
+        <div class="clip-actions">
+          <button class="btn btn-secondary" id="suggestTrimBtn" type="button">
+            <i class="fa-solid fa-scissors"></i> Proposer une reduction
+          </button>
+          <button class="btn btn-outline" id="resetTrimBtn" type="button">
+            <i class="fa-solid fa-rotate"></i> Reinitialiser
+          </button>
         </div>
       </div>
 

@@ -289,6 +289,158 @@ body {
 .toggle-label { font-size: 0.9rem; }
 .hint { font-size: 0.8rem; color: var(--text2); margin-top: 6px; }
 
+/* ── Clip Limit ─────────────────────────────────────────────────────────── */
+.clip-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 0.85rem;
+  color: var(--text2);
+  margin-bottom: 8px;
+}
+.clip-summary.over-limit { color: #fca5a5; }
+.clip-limit { font-weight: 600; }
+.clip-list {
+  display: grid;
+  gap: 10px;
+  margin-top: 10px;
+}
+.clip-item {
+  display: grid;
+  gap: 12px;
+  background: var(--bg3);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-size: 0.85rem;
+}
+.clip-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.clip-remove {
+  background: transparent;
+  border: 1px solid var(--border);
+  color: var(--text2);
+  border-radius: 8px;
+  width: 32px;
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all var(--trans);
+}
+.clip-remove:hover {
+  border-color: var(--red);
+  color: var(--red);
+}
+.clip-name {
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.clip-meta { color: var(--text2); }
+.clip-preview {
+  background: #000;
+  border-radius: 10px;
+  overflow: hidden;
+}
+.clip-video {
+  width: 100%;
+  max-height: 180px;
+  object-fit: contain;
+  display: block;
+}
+.clip-timeline {
+  display: grid;
+  gap: 8px;
+}
+.timeline-track {
+  position: relative;
+  height: 26px;
+  background: rgba(255,255,255,0.06);
+  border-radius: 999px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+}
+.timeline-selected {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  background: linear-gradient(90deg, rgba(108,99,255,0.65), rgba(139,131,255,0.65));
+}
+.clip-range {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  margin: 0;
+  background: transparent;
+  pointer-events: none;
+  -webkit-appearance: none;
+  appearance: none;
+}
+.clip-range::-webkit-slider-thumb {
+  pointer-events: auto;
+  -webkit-appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  border: 2px solid var(--accent2);
+  box-shadow: 0 0 0 4px rgba(108,99,255,0.2);
+}
+.clip-range::-moz-range-thumb {
+  pointer-events: auto;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  border: 2px solid var(--accent2);
+  box-shadow: 0 0 0 4px rgba(108,99,255,0.2);
+}
+.clip-time-inputs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.clip-time-inputs label {
+  display: grid;
+  gap: 6px;
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text2);
+}
+.clip-input {
+  width: 86px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 6px 8px;
+  color: var(--text);
+  font-size: 0.85rem;
+}
+.clip-time-inputs .clip-input {
+  width: 100%;
+}
+.clip-input:focus {
+  outline: none;
+  border-color: var(--accent2);
+}
+.clip-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+
 /* ── Action Row ──────────────────────────────────────────────────────────── */
 .action-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 8px; }
 
